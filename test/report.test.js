@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { formatAnnotations, formatText, formatJson, formatGitlab, formatJunit, formatMarkdown, formatSarif, jsonFields } from '../src/report.js';
+import { formatAnnotations, formatText, formatJson, formatGitlab, formatJunit, formatMarkdown, formatSarif, formatUnix, jsonFields } from '../src/report.js';
 import { attachLineText } from '../src/check.js';
 
 const RESULT = {
@@ -18,6 +18,19 @@ const RESULT = {
     { rule: 'buzzword', weight: 1, message: 'Marketing words where plain words would do.', file: 'README.md', line: 3 },
   ],
 };
+
+test('unix prints one line per file finding, with commit findings kept separate (#650)', () => {
+  const report = formatUnix(RESULT);
+  assert.equal(report, [
+    'src/user.js:57: empty-catch: Error swallowed. Log it, handle it, or let it throw. (high)',
+    'src/user.js:42: restating-comment: Comment repeats the next line. Say why, or delete it. (low)',
+    'README.md:3: buzzword: Marketing words where plain words would do. (low)',
+    '',
+  ].join('\n'));
+  assert.equal(formatUnix(RESULT, { commits: true }),
+    'commit abc1234: em-dash: The em dash is the best-known sign of unedited AI text. (low)\n');
+  assert.equal(formatUnix({ findings: [] }), '');
+});
 
 test('JUnit report groups all failures for a file or commit in one element (#655)', () => {
   const xml = formatJunit(RESULT);

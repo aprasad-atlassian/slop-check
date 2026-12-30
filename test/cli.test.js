@@ -381,6 +381,28 @@ test('--output does not write through a link', { skip: process.platform === 'win
   assert.equal(readFileSync(join(dir, 'notes.txt'), 'utf8'), 'keep me\n');
 });
 
+test('--format unix keeps stdout pipeable and supports --output and limits (#650)', (t) => {
+  const dir = makeRepo(t);
+  writeFileSync(join(dir, 'a.js'), 'debugger;\n');
+  git(dir, 'add', 'a.js');
+  const args = ['--staged', '--format', 'unix'];
+  const line = 'a.js:1: debug-leftover: Debug output left behind. (medium)\n';
+  assert.deepEqual(run(dir, args), { stdout: line, stderr: '', code: 0 });
+  const saved = run(dir, [...args, '--max-score', '0', '--output', 'report.txt']);
+  assert.equal(saved.code, 1);
+  assert.equal(readFileSync(join(dir, 'report.txt'), 'utf8'), line);
+});
+
+test('--format unix sends commit findings to stderr (#650)', (t) => {
+  const dir = makeRepo(t);
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  commitFile(dir, 'a.js', 'const a = 1;\n', 'feat: supercharge retries');
+  const { code, stdout, stderr } = run(dir, ['main', '--format', 'unix']);
+  assert.equal(code, 0);
+  assert.equal(stdout, '');
+  assert.match(stderr, /^commit [a-f0-9]+: buzzword: .* \(low\)\n$/);
+});
+
 test('--format gitlab prints a GitLab Code Quality report', (t) => {
   const { stdout, code } = run(makeDirtyBranch(t), ['--format', 'gitlab']);
   assert.equal(code, 0);
@@ -439,7 +461,7 @@ test('an unknown --format, or --format with --json or --badge, exits 2', (t) => 
   const dir = makeDirtyBranch(t);
   const unknown = run(dir, ['--format', 'xml']);
   assert.equal(unknown.code, 2);
-  assert.equal(unknown.stderr, 'slop-check: unknown --format "xml". Use --format gitlab, --format github, --format sarif, --format markdown or --format junit.\n');
+  assert.equal(unknown.stderr, 'slop-check: unknown --format "xml". Use --format gitlab, --format github, --format sarif, --format markdown, --format junit or --format unix.\n');
   for (const flag of ['--json', '--badge']) {
     const both = run(dir, ['--format', 'gitlab', flag]);
     assert.equal(both.code, 2);
@@ -790,7 +812,7 @@ test('--format junit prints a JUnit XML report (#375)', (t) => {
   assert.match(stdout, /<testcase name="b\.js" classname="slop-check"><failure type="empty-catch"/);
   const unknown = run(dir, ['--format', 'nope']);
   assert.equal(unknown.code, 2);
-  assert.match(unknown.stderr, /Use --format gitlab, --format github, --format sarif, --format markdown or --format junit/);
+  assert.match(unknown.stderr, /Use --format gitlab, --format github, --format sarif, --format markdown, --format junit or --format unix/);
 });
 
 test('--stdin checks a piped diff and matches branch mode findings and score (#193)', (t) => {
@@ -1464,6 +1486,7 @@ test('--format markdown checks notebooks, and github, gitlab and sarif do not', 
   const dir = makeRepo(t);
   commitFile(dir, 'a.ipynb', JSON.stringify({ cells: [{ cell_type: 'code', source: 'print("here")' }] }));
   assert.match(run(dir, ['--all', '--format', 'markdown']).stdout, /a\.ipynb\n {2}cell 1, line 1 {2}debug-leftover/);
+  assert.equal(run(dir, ['--all', '--format', 'unix']).stdout, '');
   assert.equal(run(dir, ['--all', '--format', 'github']).stdout, '');
   assert.equal(run(dir, ['--all', '--format', 'gitlab']).stdout, '[]\n');
   assert.deepEqual(JSON.parse(run(dir, ['--all', '--format', 'sarif']).stdout).runs[0].results, []);
@@ -1910,7 +1933,7 @@ test('--report-unused-ignores lists the markers that hide nothing (#386)', (t) =
     { file: 'src/u.js', line: 2, marker: 'slop-check-ignore-next-line', rules: ['empty-catch'] },
   ]);
   assert.ok(run(dir, ['--all', '--format', 'markdown', '--report-unused-ignores']).stdout.includes(row));
-  for (const output of [['--format', 'gitlab'], ['--format', 'github'], ['--format', 'sarif'], ['--badge']]) {
+  for (const output of [['--format', 'gitlab'], ['--format', 'github'], ['--format', 'sarif'], ['--format', 'unix'], ['--badge']]) {
     const { stdout, stderr } = run(dir, ['--all', ...output, '--report-unused-ignores']);
     assert.ok(stderr.includes(row));
     assert.equal(stdout, run(dir, ['--all', ...output]).stdout);

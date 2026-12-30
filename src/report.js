@@ -356,6 +356,17 @@ function gitlabSeverity(weight) {
   return 'info';
 }
 
+export function formatUnix(result, { commits = false } = {}) {
+  const lines = [];
+  for (const finding of result.findings) {
+    if (finding.cell || (commits ? !finding.commit : !finding.file)) continue;
+    const location = commits ? `commit ${finding.commit}` : `${finding.file}:${finding.line}`;
+    const line = `${location}: ${finding.rule}: ${finding.message} (${severityOf(finding)})`;
+    lines.push(line.replace(/[\r\n]/g, ' ') + '\n');
+  }
+  return lines.join('');
+}
+
 export function formatGitlab(result) {
   const seen = new Map();
   const entries = result.findings

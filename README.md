@@ -778,7 +778,7 @@ slop-check <A>..<B>        check the commits from the merge base of A and B up t
   --stats                  summarize findings by rule and top 10 files (also with --json)
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
-  --format <name>          print a report in gitlab, github, sarif, markdown or junit format
+  --format <name>          print a report in gitlab, github, sarif, markdown, junit or unix format
   --output <file>          save the selected report and print text on stdout
   --max-score <n>          exit 1 if the score is above n
   --fail-on <level>        exit 1 if a finding is at or above high, medium or low
@@ -942,10 +942,18 @@ High findings are errors, medium ones warnings and low ones notices. GitHub show
 at most 8 high, 10 medium and 10 low ones, and one line says how many were left out. Findings in commit messages and
 notebooks have no line in a file, so they are not in this output. With no file findings it prints nothing. Needs v1.9.0 or later.
 
+Use `--format unix` for one line per file finding, such as
+`a.js:1: debug-leftover: Debug output left behind. (medium)`. Commit findings go to stderr
+when piping the report to another tool.
+
+```sh
+slop-check --staged --format unix | reviewdog -efm="%f:%l: %m"
+```
+
 Use `--output <file>` with `--format`, `--json` or `--badge` to save a report and keep the text findings
 in the job log. Without a format, the file gets plain text without color. The path is relative to the
 current folder. The parent folder must exist. The file is written even when the score fails a limit.
-The `gitlab`, `github` and `sarif` formats skip notebooks, so the job log and the exit code do not cover them either.
+The `gitlab`, `github`, `sarif` and `unix` formats skip notebooks, so the job log and the exit code do not cover them either.
 Needs v1.10.0 or later.
 
 ## GitLab Code Quality report

@@ -6,7 +6,7 @@ import { allRules, CONFIG_FILE, enabledRules, loadConfig, loadConfigFile, loadCo
 import { commitExists, findRepoRoot, parseRange, SlopCheckError } from '../src/git.js';
 import { checkLimits, SEVERITY_RANK } from '../src/limits.js';
 import { describeFile } from '../src/print-config.js';
-import { formatAnnotations, formatGitlab, formatJson, formatJunit, formatMarkdown, formatSarif, formatText, formatUnusedIgnores } from '../src/report.js';
+import { formatAnnotations, formatGitlab, formatJson, formatJunit, formatMarkdown, formatSarif, formatText, formatUnix, formatUnusedIgnores } from '../src/report.js';
 import { ruleSection } from '../src/rule-docs.js';
 import { RULES } from '../src/rules.js';
 import { emptyRangeMessage, repoPathOf, runCheck } from '../src/run.js';
@@ -38,7 +38,7 @@ Options:
   --stats                  summarize findings by rule and top 10 files (also with --json)
   --json                   print JSON instead of text
   --badge                  print a README badge for this score
-  --format <name>          print a report in gitlab, github, sarif, markdown or junit format
+  --format <name>          print a report in gitlab, github, sarif, markdown, junit or unix format
   --output <file>          save the selected report and print text on stdout
   --max-score <n>          exit 1 if the score is above n
   --fail-on <level>        exit 1 if a finding is at or above high, medium or low
@@ -326,6 +326,7 @@ function parseFailOn(value) {
 }
 
 function selectedReport(result, flags, options) {
+  if (flags.format === 'unix') return formatUnix(result);
   if (flags.format === 'gitlab') return formatGitlab(result);
   if (flags.format === 'github') {
     const lines = formatAnnotations(result.findings, 'Run slop-check without --format to see the rest.');
@@ -520,8 +521,8 @@ function main() {
       throw error;
     }
   }
-  if (flags.format !== undefined && !['gitlab', 'github', 'sarif', 'markdown', 'junit'].includes(flags.format)) {
-    throw new SlopCheckError(`unknown --format "${flags.format}". Use --format gitlab, --format github, --format sarif, --format markdown or --format junit.`);
+  if (flags.format !== undefined && !['gitlab', 'github', 'sarif', 'markdown', 'junit', 'unix'].includes(flags.format)) {
+    throw new SlopCheckError(`unknown --format "${flags.format}". Use --format gitlab, --format github, --format sarif, --format markdown, --format junit or --format unix.`);
   }
   if (flags.format && (flags.json || flags.badge)) {
     throw new SlopCheckError('use only one of --format, --json and --badge');
@@ -593,7 +594,7 @@ function main() {
       cwd: process.cwd(), mode, ref: positionals[0], commitMsg: commitMsgFile, config, diffText, stdinText, stdinFilename: flags['stdin-filename'],
       ignoreWhitespace: flags['ignore-whitespace'],
       reportUnusedIgnores: Boolean(flags['report-unused-ignores'] || flags['fail-on-unused-ignores']), paths: flags.path, extraIgnores: Boolean(flags.ignore), untracked: !flags['no-untracked'], commits: !flags['no-commits'], output: flags.output,
-      notebooks: flags.format !== 'gitlab' && flags.format !== 'github' && flags.format !== 'sarif',
+      notebooks: flags.format !== 'gitlab' && flags.format !== 'github' && flags.format !== 'sarif' && flags.format !== 'unix',
     });
   } catch (error) {
     if (error instanceof SlopCheckError && error.message === `unknown base "${positionals[0]}"`) {
@@ -641,8 +642,11 @@ function main() {
   if (scoreLimitHit && !printsTextToStdout) {
     process.stderr.write(`slop-check: score ${result.score} is above --max-score ${maxScore}\n`);
   }
+  if (!printsTextToStdout && flags.format === 'unix') {
+    process.stderr.write(formatUnix(result, { commits: true }));
+  }
   // These outputs have no place for the list.
-  if (!printsTextToStdout && (flags.badge || flags.format === 'gitlab' || flags.format === 'github' || flags.format === 'sarif' || flags.format === 'junit')) {
+  if (!printsTextToStdout && (flags.badge || flags.format === 'gitlab' || flags.format === 'github' || flags.format === 'sarif' || flags.format === 'junit' || flags.format === 'unix')) {
     for (const line of formatUnusedIgnores(result)) {
       process.stderr.write(`${line}\n`);
     }
