@@ -140,6 +140,7 @@ on the [GitHub Marketplace](https://github.com/marketplace/actions/slop-check).
 | `working-directory` | empty | Folder inside the workspace that holds the repository to check, for a repository checked out with `actions/checkout` `path:`. It does not narrow the check to part of a repository: the whole repository that holds the folder is checked. A path outside the workspace fails the job. |
 | `config` | empty | Path inside the repository to a config file to read instead of `.slopcheckrc.json`, with the same meaning as `--config`. Relative paths are read from `working-directory`. A missing file or a path outside the repository fails the job. Needs v1.11.0 or later. |
 | `strict-config` | `false` | Fail the job when `.slopcheckrc.json` (or `config`) produces any warning, such as an unknown key or rule name. Takes `true` or `false`, in any case; any other value fails the job. Needs v1.12.0 or later. |
+| `json-file` | empty | Write the same report as `--json`, even when a limit fails. Use a path inside the workspace with an existing parent folder. The file cannot be a symlink or share the `sarif-file` path. |
 | `sarif-file` | empty | Write the results as a SARIF report to this path, for [code scanning](#github-code-scanning-sarif). The path is relative to the workspace, not to `working-directory`, and its folder must exist. A path outside the workspace fails the job. Notebook findings are not in the report. Needs v1.8.0 or later. |
 | `comment` | `true` | Post one PR comment and update it on every push. Use `on-findings` to skip creating a comment on clean PRs while updating earlier reports, or `false` to disable comments. Takes `true`, `false` or `on-findings`, in any case; any other value fails the job. |
 | `stats` | `false` | Show the `--stats` tables by rule and file in the log, job summary and PR comment instead of individual findings. Annotations, outputs and limits do not change. Takes `true` or `false`, in any case; any other value fails the job. Needs v1.12.0 or later. |
@@ -151,7 +152,7 @@ To check an edited title or description, add `edited` to the workflow's `pull_re
 `types: [opened, synchronize, reopened, edited]`.
 
 Outputs: `score`, `findings` (the number of findings), `label` (for example
-`Mostly human`) and, when `sarif-file` is set, `sarif-file` (the absolute path of the report).
+`Mostly human`) and the absolute paths of the requested reports in `sarif-file` and `json-file`.
 Since v1.9.0: `high`, `medium` and `low` (the number of findings of each level, without `"warn"` rules) and `passed`
 (`true` or `false`, after `max-score` and `fail-on`). Since v1.12.0: `suppressed` (findings that `slop-check-ignore`
 markers hid), `suppressed-files` (files that a `slop-check-ignore-file` marker skipped) and `baselined` (findings that

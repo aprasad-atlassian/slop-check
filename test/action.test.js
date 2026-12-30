@@ -86,6 +86,48 @@ test('Action entry point writes the same SARIF findings as its summary and outpu
   assert.ok(readFileSync(env.GITHUB_OUTPUT, 'utf8').includes(`sarif-file=${realpathSync.native(join(repo, 'slop.sarif'))}\n`));
 });
 
+test('json-file reports the score and both limits even if the job fails (#715)', async (t) => {
+  for (const [limit, severity, passed] of [[0, '', false], [100, 'high', false], [100, '', true]]) {
+    const { repo, env } = setup(t, { inputs: {
+      INPUT_COMMENT: 'false', 'INPUT_JSON-FILE': 'slop.json', 'INPUT_SARIF-FILE': 'slop.sarif',
+      'INPUT_MAX-SCORE': String(limit), 'INPUT_FAIL-ON': severity,
+    } });
+    const result = await quietly(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
+    assert.deepEqual(result, { score: 25, failed: !passed });
+    const path = realpathSync.native(join(repo, 'slop.json'));
+    const report = JSON.parse(readFileSync(path, 'utf8'));
+    assert.equal(report.score, result.score);
+    assert.equal(report.findings[0].rule, 'empty-catch');
+    assert.equal(report.maxScore, limit);
+    assert.equal(report.failOn, severity || null);
+    assert.equal(report.passed, passed);
+    assert.ok(readFileSync(env.GITHUB_OUTPUT, 'utf8').includes(`json-file=${path}\n`));
+    assert.equal(JSON.parse(readFileSync(join(repo, 'slop.sarif'), 'utf8')).version, '2.1.0');
+  }
+});
+
+test('the JSON report cannot replace the SARIF report (#715)', async (t) => {
+  const { repo, env } = setup(t, {
+    inputs: { INPUT_COMMENT: 'false', 'INPUT_JSON-FILE': './report', 'INPUT_SARIF-FILE': 'report' },
+  });
+  const result = await quietly(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
+  assert.equal(result.exitCode, 2);
+  assert.equal(JSON.parse(readFileSync(join(repo, 'report'), 'utf8')).version, '2.1.0');
+});
+
+test('json-file rejects an invalid report path with exit 2 (#715)', async (t) => {
+  const { repo, temp, env } = setup(t, { inputs: { INPUT_COMMENT: 'false' } });
+  const outside = join(temp, 'outside.json');
+  symlinkSync(outside, join(repo, 'link.json'), 'file');
+  for (const target of [outside, 'link.json', 'missing/slop.json', 'bad\nname.json']) {
+    env['INPUT_JSON-FILE'] = target;
+    const result = await quietly(() => runAction({ env, fetchFn: fakeFetch([]).fetchFn, cwd: repo }));
+    assert.deepEqual(result, { score: null, failed: true, exitCode: 2 });
+    assert.equal(existsSync(outside), false);
+    assert.equal(readFileSync(env.GITHUB_OUTPUT, 'utf8'), '');
+  }
+});
+
 test('the SARIF report is written when the score fails the job, relative to the workspace', async (t) => {
   const { repo, env } = setup(t, {
     inputs: { INPUT_COMMENT: 'false', 'INPUT_MAX-SCORE': '0', 'INPUT_WORKING-DIRECTORY': 'app', 'INPUT_SARIF-FILE': 'reports/slop.sarif' },

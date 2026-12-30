@@ -37,6 +37,10 @@ inputs:
     description: Fail the job with exit code 2 when the config file has any warning. Set to true or false; any other value fails the job.
     required: false
     default: 'false'
+  json-file:
+    description: JSON report path relative to the workspace. Empty writes no report. The parent directory must exist inside the workspace.
+    required: false
+    default: ''
   sarif-file:
     description: SARIF report path relative to the workspace. Empty writes no report. The parent directory must exist inside the workspace.
     required: false
@@ -66,6 +70,8 @@ outputs:
     description: The slop score, from 0 to 100.
   findings:
     description: The number of findings.
+  json-file:
+    description: Absolute path of the JSON report, when requested.
   sarif-file:
     description: Absolute path of the SARIF report, when requested.
   label:

@@ -7,7 +7,7 @@ import { basename, dirname, isAbsolute, normalize, relative, resolve, sep } from
 import { CONFIG_FILE, customRulesOf, enabledRules, loadConfig, loadConfigFile, warnRules } from './config.js';
 import { checkPullRequestText } from './check.js';
 import { changedPaths, commitExists, findBaseFromSha, findRepoRoot, git, headContains, isShallowRepository, SlopCheckError } from './git.js';
-import { checkedInputs, codeFence, countSeverities, docsUrl, escapeMessage, formatAnnotations, formatMarkdown, formatSarif, formatText } from './report.js';
+import { checkedInputs, codeFence, countSeverities, docsUrl, escapeMessage, formatAnnotations, formatJson, formatMarkdown, formatSarif, formatText } from './report.js';
 import { runCheck, tagWarnings } from './run.js';
 import { scoreFindings } from './score.js';
 
@@ -59,6 +59,7 @@ function readInputs(env) {
     baseline: (env.INPUT_BASELINE || '').trim(),
     config: (env.INPUT_CONFIG || '').trim(),
     strictConfig: strictConfig === '' ? false : parseBooleanInput(strictConfig),
+    jsonFile: (env['INPUT_JSON-FILE'] || '').trim(),
     sarifFile: (env['INPUT_SARIF-FILE'] || '').trim(),
     paths: (env.INPUT_PATHS || '')
       .split(/[\n,]/)
@@ -596,30 +597,48 @@ function loadActionConfig(root, workdir, configPath) {
   return loadConfigFile(target, inside.split(sep).join('/'), workspace);
 }
 
-function writeSarif(cwd, file, result) {
+function writeReport(cwd, file, input, content, otherPath) {
   const workspace = realPathOf(cwd);
   const target = resolve(workspace, file);
   try {
     const path = resolve(realPathOf(dirname(target)), basename(target));
     const inside = relative(workspace, path);
     if (!inside || inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
-      throw new SlopCheckError('sarif-file must be inside the workspace');
+      throw new SlopCheckError(`${input} must be inside the workspace`);
     }
     if (/[\r\n]/.test(path)) {
-      throw new SlopCheckError('sarif-file must not contain a line break');
+      throw new SlopCheckError(`${input} must not contain a line break`);
     }
     const existing = lstatSync(path, { throwIfNoEntry: false });
     if (existing && !existing.isFile()) {
-      throw new SlopCheckError('sarif-file must be a regular file, not a symbolic link or directory');
+      throw new SlopCheckError(`${input} must be a regular file, not a symbolic link or directory`);
     }
-    const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    if (path === otherPath) throw new SlopCheckError('json-file and sarif-file must have different paths');
     const flag = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW || 0);
-    writeFileSync(path, formatSarif(result, { version }), { flag });
+    writeFileSync(path, content, { flag });
     return path;
   } catch (error) {
     if (error instanceof SlopCheckError) throw error;
-    throw new SlopCheckError(`cannot write sarif-file "${file}". Ensure its parent folder exists in the workspace.`);
+    throw new SlopCheckError(`cannot write ${input} "${file}". Ensure its parent folder exists in the workspace.`);
   }
+}
+
+function checkLimits(inputs, config, result) {
+  const usesConfigLimit = inputs.maxScore === null;
+  const maxScore = usesConfigLimit ? config.maxScore : inputs.maxScore;
+  const scoreLimitHit = maxScore !== null && result.score > maxScore;
+  const failOn = inputs.failOn ?? config.failOn;
+  const enforced = result.findings.filter((finding) => finding.level !== 'warn');
+  const counts = countSeverities(enforced);
+  const worst = counts.high > 0 ? 'high' : counts.medium > 0 ? 'medium' : counts.low > 0 ? 'low' : null;
+  const findingsAtOrAbove = {
+    high: counts.high,
+    medium: counts.high + counts.medium,
+    low: enforced.length,
+  };
+  const failOnHit = failOn !== null && findingsAtOrAbove[failOn] > 0;
+  const passed = !scoreLimitHit && !failOnHit;
+  return { usesConfigLimit, maxScore, scoreLimitHit, failOn, counts, worst, failOnHit, passed };
 }
 
 export async function runAction({ env, fetchFn, cwd, sleep = defaultSleep }) {
@@ -630,6 +649,8 @@ export async function runAction({ env, fetchFn, cwd, sleep = defaultSleep }) {
   let config;
   let folder;
   let sarifFile;
+  let jsonFile;
+  let limits;
   let base = null;
   let configChanged = false;
   let linkBase = null;
@@ -745,8 +766,14 @@ export async function runAction({ env, fetchFn, cwd, sleep = defaultSleep }) {
         result.color = score.color;
       }
     }
+    limits = checkLimits(inputs, config, result);
     if (inputs.sarifFile) {
-      sarifFile = writeSarif(cwd, inputs.sarifFile, result);
+      const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+      sarifFile = writeReport(cwd, inputs.sarifFile, 'sarif-file', formatSarif(result, { version }));
+    }
+    if (inputs.jsonFile) {
+      const json = formatJson(result, { ...limits, stats: inputs.stats });
+      jsonFile = writeReport(cwd, inputs.jsonFile, 'json-file', json, sarifFile);
     }
     linkBase = commentLinkBase(env, folder, root);
   } catch (error) {
@@ -774,19 +801,7 @@ export async function runAction({ env, fetchFn, cwd, sleep = defaultSleep }) {
   for (const warning of result.notebookWarnings) {
     process.stdout.write(`::warning::slop-check: ${escapeMessage(warning)}\n`);
   }
-  const usesConfigLimit = inputs.maxScore === null;
-  const maxScore = usesConfigLimit ? config.maxScore : inputs.maxScore;
-  const scoreLimitHit = maxScore !== null && result.score > maxScore;
-  const failOn = inputs.failOn ?? config.failOn;
-  const enforced = result.findings.filter((finding) => finding.level !== 'warn');
-  const counts = countSeverities(enforced);
-  const worst = counts.high > 0 ? 'high' : counts.medium > 0 ? 'medium' : counts.low > 0 ? 'low' : null;
-  const findingsAtOrAbove = {
-    high: counts.high,
-    medium: counts.high + counts.medium,
-    low: enforced.length,
-  };
-  const failOnHit = failOn !== null && findingsAtOrAbove[failOn] > 0;
+  const { usesConfigLimit, maxScore, scoreLimitHit, failOn, counts, worst, failOnHit, passed } = limits;
 
   const marker = commentMarker(folder, inputs.paths, inputs.config);
   const reportOptions = {
@@ -829,7 +844,6 @@ export async function runAction({ env, fetchFn, cwd, sleep = defaultSleep }) {
     process.stdout.write(`::error::A ${worst} finding is at or above fail-on ${failOn}.\n`);
   }
 
-  const passed = !scoreLimitHit && !failOnHit;
   if (env.GITHUB_OUTPUT) {
     const outputs = [
       `score=${result.score}`,
@@ -843,6 +857,7 @@ export async function runAction({ env, fetchFn, cwd, sleep = defaultSleep }) {
       `suppressed-files=${result.suppressedFiles}`,
       `baselined=${result.baselined ?? ''}`,
     ];
+    if (jsonFile) outputs.push(`json-file=${jsonFile}`);
     if (sarifFile) outputs.push(`sarif-file=${sarifFile}`);
     appendFileSync(env.GITHUB_OUTPUT, `${outputs.join('\n')}\n`);
   }
